@@ -15,10 +15,10 @@ This integration is functional but currently in a beta state. It has been tested
 ## Key Features
 
 * Fetches current and future electricity prices (the real end-customer price: spot price + taxes & levies) for your specific postal code.
-* Creates a `sensor.current_price` (in `EUR/kWh`) that updates its value in sync with the price intervals (hourly or 15-min, as soon as Ostrom provides them).
-* Provides all upcoming prices for today and tomorrow as attributes on the sensor, perfect for automations or custom charts.
+* Creates a `sensor.current_price` (in `EUR/kWh`) that updates its value in sync with the price intervals.
 * **Enables the Home Assistant Energy Dashboard** for accurate, dynamic cost tracking.
-* **(Optional)** Can automatically create hourly and daily cost sensors based on your main energy meter.
+* Provides a pre-calculated 24-hour "sliding window" of prices in the `chart_data` attribute, perfect for advanced charts.
+* Provides the calculated window size (`chart_span_hours`) and offset (`chart_offset_hours`) as attributes for use with `card-templater`.
 
 ## Installation (HACS)
 
@@ -51,16 +51,12 @@ This integration requires a **Client ID** and a **Client Secret** from Ostrom to
 3.  A configuration dialog will appear. Enter the following:
     * **Client ID:** Your API Client ID from the Ostrom portal.
     * **Client Secret:** Your API Client Secret from the Ostrom portal.
-    * **Postal Code:** Your 5-digit German postal code (e.g., 33378). This is required for the API to calculate correct grid fees and taxes.
+    * **Postal Code:** Your 5-digit German postal code (e.g., 10115). This is required for the API to calculate correct grid fees and taxes.
 4.  Click "Submit". The integration will test the credentials and set up your new `sensor.current_price`.
 
 ## Usage: Tracking Your Costs
 
-You now have two excellent ways to track your costs.
-
-### Method 1 (Recommended): The Energy Dashboard
-
-This is the easiest and most robust method. It will automatically calculate your real, consumption-weighted average price.
+The easiest and most robust method to track your costs is using the built-in Home Assistant Energy Dashboard.
 
 1.  Go to **Settings > Dashboards > Energy**.
 2.  Find the **Electricity grid** card.
@@ -69,83 +65,81 @@ This is the easiest and most robust method. It will automatically calculate your
 
 That's it! Home Assistant will now automatically multiply your consumption (kWh) from every hour (or 15-min interval) by the price that was valid during that interval (`sensor.current_price`).
 
-### Method 2: Automated Cost Sensors
+---
 
-If you prefer to have separate sensors for your costs, you can configure the integration to create them for you.
+## Example: 24-Hour "Sliding Window" Chart (Advanced)
 
-1.  Go to **Settings > Devices & Services** and find the "Ostrom Spot Prices" integration.
-2.  Click the **"Configure"** button.
-3.  In the **"Total consumption sensor"** dropdown, select your main energy meter (the same one you would use for the Energy Dashboard).
-4.  Click "Submit".
+This integration provides a `chart_data` attribute that is pre-calculated by the Python backend to show an intelligent 24-hour "sliding window" (maximizing future prices while always keeping the current hour visible).
 
-The integration will reload and **automatically create** the following new sensors, which will be linked to your device:
-* `sensor.ostrom_hourly_consumption` (A helper sensor that tracks your hourly kWh)
-* `sensor.ostrom_daily_consumption` (A helper sensor that tracks your daily kWh)
-* `sensor.hourly_cost` (Calculates `hourly_consumption * current_price`)
-* `sensor.daily_cost` (Calculates `daily_consumption * current_price`)
+To display this advanced chart, you need **two** additional HACS components:
+1.  **[ApexCharts-Card](https://github.com/RomRider/apexcharts-card)** (for the chart itself)
+2.  **[Card-Templater](https://github.com/gadgetchnnel/lovelace-card-templater)** (to enable dynamic `span` and `offset`)
 
-### Example: Future Price Chart (ApexCharts)
+Once both are installed via HACS, add a new card with the following YAML:
 
-You can use the sensor's attributes to build a chart of upcoming prices.
-
-1.  Make sure you have [ApexCharts-Card](https://github.com/RomRider/apexcharts-card) installed (available in HACS).
-2.  Add a new card with the following YAML:
+> **Note:** You *must* update the `entity_id` (`sensor.ostrom_ZIP_current_price`) in the YAML to match the entity ID of *your* Ostrom sensor.
 
 ```yaml
-type: custom:apexcharts-card
-graph_span: 24h
-span:
-  start: hour
-  offset: '-0h'
-header:
-  title: Strompreise (€/kWh)
-  show: true
-apex_config:
-  xaxis:
-    type: datetime
-    labels:
-      datetimeFormatter:
-        hour: 'HH:mm'
-        day: dd MMM
-  plotOptions:
-    bar:
-      colors:
-        ranges:
-          - from: 0
-            to: 0.15
-            color: '#2ecc71'
-          - from: 0.15
-            to: 0.2
-            color: '#a6d96a'
-          - from: 0.2
-            to: 0.25
-            color: '#ffff99'
-          - from: 0.25
-            to: 0.3
-            color: '#fdae61'
-          - from: 0.3
-            to: 0.35
-            color: '#f46d43'
-          - from: 0.35
-            to: 1
-            color: '#d73027'
-series:
-  - entity: sensor.current_price
-    attribute: all_prices
-    float_precision: 3
-    type: column
-    name: Preis
-    data_generator: |
-      const prices = entity.attributes.all_prices;
-      return Object.entries(prices).map(([timestamp, value]) => {
-        const date = new Date(timestamp);
-        return [date, value];
-      });
-    show:
-      datalabels: false
-      in_header: true
-yaxis:
-  - min: ~0.15
-    max: ~0.40
-    decimals: 2
-```    
+type: custom:card-templater
+card:
+  type: custom:apexcharts-card
+  header:
+    title: Ostrom Spot Prices
+  graph_span_template: "{{ state_attr('sensor.ostrom_ZIP_current_price', 'chart_span_hours') - 1 }}h"
+  span:
+    start: hour
+    offset_template: >-
+      -{{ state_attr('sensor.ostrom_ZIP_current_price', 'chart_offset_hours')
+      }}h
+  apex_config:
+    plotOptions:
+      bar:
+        colors:
+          ranges:
+            - from: 0
+              to: 0.15
+              color: "#2ecc71"
+            - from: 0.15
+              to: 0.2
+              color: "#a6d96a"
+            - from: 0.2
+              to: 0.25
+              color: "#ffff99"
+            - from: 0.25
+              to: 0.3
+              color: "#fdae61"
+            - from: 0.3
+              to: 0.35
+              color: "#f46d43"
+            - from: 0.35
+              to: 1
+              color: "#d73027"
+    xaxis:
+      type: datetime
+      labels:
+        datetimeFormatter:
+          hour: HH:mm
+          day: dd MMM
+    yaxis:
+    - min: ~0.15
+      max: ~0.40
+      decimals: 2
+  series:
+    - entity: sensor.ostrom_ZIP_current_price
+      attribute: chart_data
+      float_precision: 3
+      type: column
+      name: Price
+      data_generator: |
+        const prices = entity.attributes.chart_data;
+        if (prices && Object.keys(prices).length > 0) {
+          return Object.entries(prices).map(([timestamp, value]) => {
+            const date = new Date(timestamp);
+            return [date, value];
+          });
+        }
+        // Prevents 'yRatio' crash on load
+        return [[new Date().getTime(), 0.0001]];
+entities:
+  - sensor.ostrom_ZIP_current_price
+```  
