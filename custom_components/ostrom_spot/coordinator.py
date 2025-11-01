@@ -41,10 +41,9 @@ class OstromDataUpdateCoordinator(DataUpdateCoordinator):
         try:
             # Definiere den Zeitraum (Heute + 2 Tage in die Zukunft)
             # Wir holen immer die Daten für heute und die nächsten 2 Tage
-            start_date = dt_util.now().replace(
-                hour=0, minute=0, second=0, microsecond=0
-            )
-            end_date = start_date + timedelta(days=2)
+            start_date = dt_util.now().replace(hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+            # Holt Gestern, Heute und Morgen (insgesamt 3 Tage)
+            end_date = start_date + timedelta(days=3)
 
             # Führe den synchronen API-Aufruf in einem Executor-Job aus
             api_data = await self.hass.async_add_executor_job(

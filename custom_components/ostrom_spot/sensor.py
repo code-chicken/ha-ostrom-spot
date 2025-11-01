@@ -86,21 +86,67 @@ class OstromCurrentPriceSensor(CoordinatorEntity, SensorEntity):
     @property
     def extra_state_attributes(self) -> dict[str, Any] | None:
         """Speichert alle zukünftigen Preise als Attribute."""
+        _LOGGER.debug("Updating sensor attributes")
         if not self.coordinator.data or not self.coordinator.data.get("entries"):
+            _LOGGER.debug("Coordinator data not yet available")
             return None
-        all_prices = {}
+
+        all_prices_dict = {} 
+        chart_data_dict = {}
+        
+        all_prices_list_for_sorting = [] # Temporäre Liste
+
+        # Standard-Fenster (falls keine Daten vorhanden sind)
+        window_start = dt_util.now().replace(minute=0, second=0, microsecond=0)
+        window_span_hours = 24
+
         for entry in self.coordinator.data["entries"]:
             try:
-                entry_time_utc = entry["start_time"]
+                entry_time = entry["start_time"]
+                entry_time_iso = entry_time.isoformat()
                 price_eur = round(entry["price_cent_kwh"] / 100, 4)
-                all_prices[entry_time_utc.isoformat()] = price_eur
+                
+                all_prices_dict[entry_time_iso] = price_eur
+                all_prices_list_for_sorting.append([entry_time, price_eur])
+            
             except Exception as e:
                 _LOGGER.warning("Error processing attribute entry: %s", e)
+        
+        all_prices_list_for_sorting.sort(key=lambda x: x[0])
+        
+        # --- Start: DEINE FINALE "Sliding Window"-Logik ---
+        if all_prices_list_for_sorting:
+            now_hour = dt_util.now().replace(minute=0, second=0, microsecond=0)
+            last_data_hour = all_prices_list_for_sorting[-1][0]
+            
+            window_end = last_data_hour + timedelta(hours=1)
+            window_start = window_end - timedelta(hours=24)
+
+            if window_start > now_hour:
+                _LOGGER.debug("Sliding window is too far, anchoring to 'now'")
+                window_start = now_hour
+                window_end = now_hour + timedelta(hours=24)
+            
+            _LOGGER.debug("Final chart window: %s to %s", window_start, window_end)
+            
+            # 5. Daten filtern
+            for entry_time, price_eur in all_prices_list_for_sorting:
+                if entry_time >= window_start and entry_time < window_end:
+                    chart_data_dict[entry_time.isoformat()] = price_eur
+        # --- Ende: "Sliding Window"-Logik ---
+        
+        # --- NEU: Offset für card-templater berechnen ---
+        # (Start-Stunde des Fensters) - (Aktuelle Stunde) = Offset in Stunden
+        offset_timedelta = window_start - dt_util.now().replace(minute=0, second=0, microsecond=0)
+        offset_hours = int(offset_timedelta.total_seconds() / 3600)
+        _LOGGER.debug("Calculated offset for YAML: %s hours", offset_hours)
+        
         return {
             "monthly_base_fee_eur": self.coordinator.data.get("monthly_base_fee"),
             "monthly_grid_fee_eur": self.coordinator.data.get("monthly_grid_fee"),
-            "all_prices": all_prices,
-            "last_update_utc": dt_util.utcnow().isoformat(),
+            "all_prices": all_prices_dict, 
+            "chart_data": chart_data_dict,
+            # --- NEUE Attribute für YAML ---
+            "chart_span_hours": window_span_hours,
+            "chart_offset_hours": offset_hours
         }
-
-# KEINE 'OstromCostSensor'-Klasse mehr
