@@ -47,8 +47,8 @@ class OstromCurrentPriceSensor(CoordinatorEntity, SensorEntity):
     """
 
     _attr_has_entity_name = True
-    _attr_state_class = None # Korrigiert
-    _attr_device_class = SensorDeviceClass.MONETARY
+    _attr_state_class = SensorStateClass.MEASUREMENT
+    _attr_device_class = None
     _attr_native_unit_of_measurement = "EUR/kWh"
     _attr_icon = "mdi:currency-eur"
     _attr_translation_key = "current_price"
