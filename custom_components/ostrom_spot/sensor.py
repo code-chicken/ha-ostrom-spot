@@ -96,9 +96,13 @@ class OstromCurrentPriceSensor(CoordinatorEntity, SensorEntity):
         
         all_prices_list_for_sorting = [] # Temporäre Liste
 
-        # Standard-Fenster (falls keine Daten vorhanden sind)
+        # --- KORREKTUR 1 ---
+        # Definiert die Fenstergröße an EINER Stelle
+        window_span_hours = 30 
+        # Standard-Start/End-Fenster (falls keine Daten vorhanden sind)
         window_start = dt_util.now().replace(minute=0, second=0, microsecond=0)
-        window_span_hours = 24
+        window_end = window_start + timedelta(hours=window_span_hours)
+        # ---------------------
 
         for entry in self.coordinator.data["entries"]:
             try:
@@ -116,16 +120,20 @@ class OstromCurrentPriceSensor(CoordinatorEntity, SensorEntity):
         
         # --- Start: DEINE FINALE "Sliding Window"-Logik ---
         if all_prices_list_for_sorting:
-            now_hour = dt_util.now().replace(minute=0, second=0, microsecond=0)
+            now = dt_util.now()
+            now_hour = now.replace(minute=0, second=0, microsecond=0)
             last_data_hour = all_prices_list_for_sorting[-1][0]
             
             window_end = last_data_hour + timedelta(hours=1)
-            window_start = window_end - timedelta(hours=24)
+            
+            # --- KORREKTUR 2: Verwendet die Variable ---
+            window_start = window_end - timedelta(hours=window_span_hours)
 
             if window_start > now_hour:
                 _LOGGER.debug("Sliding window is too far, anchoring to 'now'")
                 window_start = now_hour
-                window_end = now_hour + timedelta(hours=24)
+                # --- KORREKTUR 3: Verwendet die Variable ---
+                window_end = now_hour + timedelta(hours=window_span_hours)
             
             _LOGGER.debug("Final chart window: %s to %s", window_start, window_end)
             
@@ -136,7 +144,6 @@ class OstromCurrentPriceSensor(CoordinatorEntity, SensorEntity):
         # --- Ende: "Sliding Window"-Logik ---
         
         # --- NEU: Offset für card-templater berechnen ---
-        # (Start-Stunde des Fensters) - (Aktuelle Stunde) = Offset in Stunden
         offset_timedelta = window_start - dt_util.now().replace(minute=0, second=0, microsecond=0)
         offset_hours = int(offset_timedelta.total_seconds() / 3600)
         _LOGGER.debug("Calculated offset for YAML: %s hours", offset_hours)
